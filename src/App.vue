@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import * as Tone from 'tone'
 import type { Subdivision, TimeObject } from 'tone/build/esm/core/type/Units'
-import { computed, ref } from 'vue'
-import { type Beat, type BeatCategory } from './types'
+import { computed, ref, watch } from 'vue'
+import { AudioState, type Beat, type BeatCategory } from './types'
 
 const beatCategories = ref<BeatCategory[]>([
   {
@@ -50,28 +50,37 @@ const selectedBeats = computed<Beat[]>(() =>
 const totalBeats = computed<number>(() => barCount.value * BEATS_PER_BAR)
 
 const regenSeed = ref(true)
-const randomlyGeneratedBeats = computed<Beat[]>(() => {
-  regenSeed.value
-  return Array.from(
-    { length: selectedBeats.value.length ? totalBeats.value : 0 },
-    () => selectRandom(selectedBeats.value)!,
+const randomlyGeneratedBeats = ref<Beat[]>([])
+
+const generateRandomBeats = (selectedBeats: Beat[]) => {
+  audioState.value = AudioState.None
+  transport.stop()
+  transport.cancel(0)
+
+  randomlyGeneratedBeats.value = Array.from(
+    { length: selectedBeats.length ? totalBeats.value : 0 },
+    () => selectRandom(selectedBeats)!,
   )
+}
+watch(selectedBeats, (newSelectedBeats) => {
+  generateRandomBeats(newSelectedBeats)
 })
 
 const kick = new Tone.Player('/kick.wav').toDestination()
 const snare = new Tone.Player('/snare.wav').toDestination()
 const transport = Tone.getTransport()
-const isPractiseActive = ref(false)
-const togglePractise = async () => {
-  isPractiseActive.value = !isPractiseActive.value
-
+const audioState = ref(AudioState.None)
+const toggleRhythm = async () => {
   await Promise.all([Tone.start(), Tone.loaded()])
-
   transport.stop()
   transport.cancel(0)
 
-  if (!isPractiseActive.value) return
+  if (audioState.value == AudioState.Rhythm) {
+    audioState.value = AudioState.None
+    return
+  }
 
+  audioState.value = AudioState.Rhythm
   const countdownDuration = { '4n': countdownBeats.value }
   const barDuration = { '1m': barCount.value }
   const totalDuration = { ...countdownDuration, ...barDuration }
@@ -93,11 +102,13 @@ const togglePractise = async () => {
     countdownDuration,
     barDuration,
   )
-  // make practise not active when fully played through
+
+  // make audio state not active when fully played through
   transport.scheduleOnce(() => {
-    isPractiseActive.value = !isPractiseActive.value
+    audioState.value = AudioState.None
   }, totalDuration)
 
+  // schedule snares for rhythm
   const offset: TimeObject = countdownDuration
   for (const beat of randomlyGeneratedBeats.value) {
     const notes = beat.id.split('_') as Subdivision[]
@@ -113,6 +124,51 @@ const togglePractise = async () => {
         : 1
     }
   }
+
+  // start audio
+  transport.bpm.value = bpm.value
+  transport.start()
+}
+
+const togglePulse = async () => {
+  await Promise.all([Tone.start(), Tone.loaded()])
+  transport.stop()
+  transport.cancel(0)
+
+  if (audioState.value == AudioState.Pulse) {
+    audioState.value = AudioState.None
+    return
+  }
+
+  audioState.value = AudioState.Pulse
+  const countdownDuration = { '4n': countdownBeats.value }
+  const barDuration = { '1m': barCount.value }
+  const totalDuration = { ...countdownDuration, ...barDuration }
+  // schedule countdown kick
+  transport.scheduleRepeat(
+    (time) => {
+      kick.start(time, 0, '4n')
+    },
+    '4n',
+    0,
+    countdownDuration,
+  )
+  // schedule main kick
+  transport.scheduleRepeat(
+    (time) => {
+      kick.start(time, 0, '4n')
+    },
+    '4n',
+    countdownDuration,
+    barDuration,
+  )
+
+  // make audio state not active when fully played through
+  transport.scheduleOnce(() => {
+    audioState.value = AudioState.None
+  }, totalDuration)
+
+  // start audio
   transport.bpm.value = bpm.value
   transport.start()
 }
@@ -122,7 +178,7 @@ const togglePractise = async () => {
   <div class="my-12">
     <div class="max-w-3xl px-16 mx-auto mb-8">
       <div class="grid grid-cols-4 gap-4 mb-4">
-        <template v-if="selectedBeats.length">
+        <template v-if="randomlyGeneratedBeats.length">
           <div
             v-for="(beat, i) in randomlyGeneratedBeats"
             :key="`${beat.id}:${i}`"
@@ -144,8 +200,8 @@ const togglePractise = async () => {
         </template>
       </div>
       <div class="flex gap-x-2">
-        <button class="btn" @click="regenSeed = !regenSeed">
-          Refresh
+        <button class="btn" @click="generateRandomBeats(selectedBeats)">
+          Generate
           <svg
             xmlns="http://www.w3.org/2000/svg"
             fill="none"
@@ -161,10 +217,10 @@ const togglePractise = async () => {
             />
           </svg>
         </button>
-        <button class="btn" @click="togglePractise">
-          Practise
+        <button class="btn" @click="toggleRhythm">
+          Rhythm
           <svg
-            v-if="!isPractiseActive"
+            v-if="audioState !== AudioState.Rhythm"
             xmlns="http://www.w3.org/2000/svg"
             fill="none"
             viewBox="0 0 24 24"
@@ -194,9 +250,10 @@ const togglePractise = async () => {
             />
           </svg>
         </button>
-        <button class="btn">
-          Listen
+        <button class="btn" @click="togglePulse">
+          Pulse
           <svg
+            v-if="audioState !== AudioState.Pulse"
             xmlns="http://www.w3.org/2000/svg"
             fill="none"
             viewBox="0 0 24 24"
@@ -208,6 +265,21 @@ const togglePractise = async () => {
               stroke-linecap="round"
               stroke-linejoin="round"
               d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z"
+            />
+          </svg>
+          <svg
+            v-else
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="size-6"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z"
             />
           </svg>
         </button>
@@ -241,17 +313,17 @@ const togglePractise = async () => {
 
       <div class="flex gap-2 items-center">
         <h3>BPM:</h3>
-        <input type="text" placeholder="..." class="input" v-model="bpm" />
+        <input type="number" placeholder="..." class="input" v-model="bpm" />
       </div>
 
       <div class="flex gap-2 items-center">
         <h3>Bars:</h3>
-        <input type="text" placeholder="..." class="input" v-model="barCount" />
+        <input type="number" placeholder="..." class="input" v-model="barCount" />
       </div>
 
       <div class="flex gap-2 items-center">
         <h3>Countdown beats:</h3>
-        <input type="text" placeholder="..." class="input" v-model="countdownBeats" />
+        <input type="number" placeholder="..." class="input" v-model="countdownBeats" />
       </div>
     </div>
   </div>

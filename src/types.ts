@@ -3,6 +3,12 @@ export type Beat = {
   selected: boolean
 }
 
+export enum AudioState {
+  Rhythm = 'RHYTHM',
+  Pulse = 'PULSE',
+  None = 'NONE',
+}
+
 export type BeatCategory = {
   title: string
   beats: Beat[]
