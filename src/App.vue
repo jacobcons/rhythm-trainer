@@ -72,6 +72,11 @@ const snare = new Tone.Player('/snare.wav').toDestination()
 const transport = Tone.getTransport()
 const audioState = ref(AudioState.None)
 const positionOfCurrentBeat = ref<number | null>(null)
+const volume = ref(0)
+watch(volume, () => {
+  kick.volume.value = volume.value
+  snare.volume.value = volume.value
+})
 const toggleRhythm = async () => {
   await Promise.all([Tone.start(), Tone.loaded()])
   transport.stop()
@@ -325,6 +330,11 @@ const togglePulse = async () => {
       <div class="flex gap-2 items-center">
         <h3>BPM:</h3>
         <input type="number" placeholder="..." class="input" v-model="bpm" />
+      </div>
+
+      <div class="flex gap-2 items-center">
+        <h3>Volume (dB):</h3>
+        <input type="number" placeholder="..." class="input" v-model="volume" />
       </div>
 
       <div class="flex gap-2 items-center">
