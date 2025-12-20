@@ -8,68 +8,70 @@ const beatCategories = ref<BeatCategory[]>([
   {
     title: 'Basic',
     beats: [
-      { id: '4n', selected: false },
-      { id: '8n_8n', selected: false },
-      { id: '16n_8n.', selected: false },
-      { id: '8n._16n', selected: false },
-      { id: '8n_16n_16n', selected: false },
-      { id: '16n_16n_8n', selected: false },
-      { id: '16n_8n_16n', selected: false },
-      { id: '8t_8t_8t', selected: false },
-      { id: '16n_16n_16n_16n', selected: false },
+      { id: '4n', isSelected: false },
+      { id: '8n_8n', isSelected: false },
+      { id: '16n_8n.', isSelected: false },
+      { id: '8n._16n', isSelected: false },
+      { id: '8n_16n_16n', isSelected: false },
+      { id: '16n_16n_8n', isSelected: false },
+      { id: '16n_8n_16n', isSelected: false },
+      { id: '8t_8t_8t', isSelected: false },
+      { id: '16n_16n_16n_16n', isSelected: false },
     ],
   },
   {
     title: 'Syncopated',
     beats: [
-      { id: 'r4n', selected: false },
-      { id: 'r8n_8n', selected: false },
-      { id: 'r16n_8n.', selected: false },
-      { id: 'r8n._16n', selected: false },
-      { id: 'r8n_16n_16n', selected: false },
-      { id: 'r16n_16n_8n', selected: false },
-      { id: 'r16n_8n_16n', selected: false },
-      { id: 'r8t_8t_8t', selected: false },
-      { id: 'r16n_16n_16n_16n', selected: false },
+      { id: 'r4n', isSelected: false },
+      { id: 'r8n_8n', isSelected: false },
+      { id: 'r16n_8n.', isSelected: false },
+      { id: 'r8n._16n', isSelected: false },
+      { id: 'r8n_16n_16n', isSelected: false },
+      { id: 'r16n_16n_8n', isSelected: false },
+      { id: 'r16n_8n_16n', isSelected: false },
+      { id: 'r8t_8t_8t', isSelected: false },
+      { id: 'r16n_16n_16n_16n', isSelected: false },
     ],
   },
 ])
 
+// inputs
 const shouldIncludeTies = ref(false)
 const bpm = ref(80)
 const barCount = ref(4)
 const BEATS_PER_BAR = 4
 const countdownBeats = ref(2)
 
-const selectRandom = <T,>(array: T[]) => array[Math.floor(Math.random() * array.length)]
-
 const selectedBeats = computed<Beat[]>(() =>
-  beatCategories.value.flatMap((category) => category.beats).filter((beat) => beat.selected),
+  beatCategories.value.flatMap((category) => category.beats).filter((beat) => beat.isSelected),
 )
 
 const totalBeats = computed<number>(() => barCount.value * BEATS_PER_BAR)
 
-const regenSeed = ref(true)
+// random beat generation
+const selectRandom = <T,>(array: T[]) => array[Math.floor(Math.random() * array.length)]
 const randomlyGeneratedBeats = ref<Beat[]>([])
-
-const generateRandomBeats = (selectedBeats: Beat[]) => {
+const generateRandomBeats = () => {
   audioState.value = AudioState.None
+  positionOfCurrentBeat.value = null
   transport.stop()
   transport.cancel(0)
 
   randomlyGeneratedBeats.value = Array.from(
-    { length: selectedBeats.length ? totalBeats.value : 0 },
-    () => selectRandom(selectedBeats)!,
+    { length: selectedBeats.value.length ? totalBeats.value : 0 },
+    () => selectRandom(selectedBeats.value)!,
   )
 }
-watch(selectedBeats, (newSelectedBeats) => {
-  generateRandomBeats(newSelectedBeats)
+watch([selectedBeats, barCount], () => {
+  generateRandomBeats()
 })
 
+// playing audio
 const kick = new Tone.Player('/kick.wav').toDestination()
 const snare = new Tone.Player('/snare.wav').toDestination()
 const transport = Tone.getTransport()
 const audioState = ref(AudioState.None)
+const positionOfCurrentBeat = ref<number | null>(null)
 const toggleRhythm = async () => {
   await Promise.all([Tone.start(), Tone.loaded()])
   transport.stop()
@@ -77,6 +79,7 @@ const toggleRhythm = async () => {
 
   if (audioState.value == AudioState.Rhythm) {
     audioState.value = AudioState.None
+    positionOfCurrentBeat.value = null
     return
   }
 
@@ -96,17 +99,14 @@ const toggleRhythm = async () => {
   // schedule main kick
   transport.scheduleRepeat(
     (time) => {
+      positionOfCurrentBeat.value =
+        positionOfCurrentBeat.value === null ? 0 : positionOfCurrentBeat.value + 1
       kick.start(time, 0, '4n')
     },
     '4n',
     countdownDuration,
     barDuration,
   )
-
-  // make audio state not active when fully played through
-  transport.scheduleOnce(() => {
-    audioState.value = AudioState.None
-  }, totalDuration)
 
   // schedule snares for rhythm
   const offset: TimeObject = countdownDuration
@@ -125,6 +125,12 @@ const toggleRhythm = async () => {
     }
   }
 
+  // reset audio visuals when fully played through
+  transport.scheduleOnce(() => {
+    audioState.value = AudioState.None
+    positionOfCurrentBeat.value = null
+  }, totalDuration)
+
   // start audio
   transport.bpm.value = bpm.value
   transport.start()
@@ -137,6 +143,7 @@ const togglePulse = async () => {
 
   if (audioState.value == AudioState.Pulse) {
     audioState.value = AudioState.None
+    positionOfCurrentBeat.value = null
     return
   }
 
@@ -157,6 +164,8 @@ const togglePulse = async () => {
   transport.scheduleRepeat(
     (time) => {
       kick.start(time, 0, '4n')
+      positionOfCurrentBeat.value =
+        positionOfCurrentBeat.value === null ? 0 : positionOfCurrentBeat.value + 1
     },
     '4n',
     countdownDuration,
@@ -166,6 +175,7 @@ const togglePulse = async () => {
   // make audio state not active when fully played through
   transport.scheduleOnce(() => {
     audioState.value = AudioState.None
+    positionOfCurrentBeat.value = null
   }, totalDuration)
 
   // start audio
@@ -183,6 +193,7 @@ const togglePulse = async () => {
             v-for="(beat, i) in randomlyGeneratedBeats"
             :key="`${beat.id}:${i}`"
             class="bg-gray-100 p-4 border-gray-200 border-2 flex justify-center"
+            :class="{ 'shadow-[0_0_8px] shadow-amber-500': i === positionOfCurrentBeat }"
           >
             <img
               :src="`/svgs/${beat.id}.svg`"
@@ -200,7 +211,7 @@ const togglePulse = async () => {
         </template>
       </div>
       <div class="flex gap-x-2">
-        <button class="btn" @click="generateRandomBeats(selectedBeats)">
+        <button class="btn" @click="generateRandomBeats">
           Generate
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -294,8 +305,8 @@ const togglePulse = async () => {
             v-for="beat in category.beats"
             :key="beat.id"
             class="bg-gray-100 p-4 border-gray-900 border-2 w-[120px] cursor-pointer flex justify-center"
-            :class="{ 'opacity-25': !beat.selected }"
-            @click="beat.selected = !beat.selected"
+            :class="{ 'opacity-25': !beat.isSelected }"
+            @click="beat.isSelected = !beat.isSelected"
           >
             <img
               :src="`/svgs/${beat.id}.svg`"

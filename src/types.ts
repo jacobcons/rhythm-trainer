@@ -1,6 +1,6 @@
 export type Beat = {
   id: string
-  selected: boolean
+  isSelected: boolean
 }
 
 export enum AudioState {
